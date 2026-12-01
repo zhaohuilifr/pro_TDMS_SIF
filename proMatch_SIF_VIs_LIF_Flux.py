@@ -633,51 +633,53 @@ def match_castanea_fast_year(data_mea, year, path_sif_canopy, path_sif_layers):
         sifc760 = df_j.loc[idx_760[0], 'SIFcanopy']
         sift760 = df_j.loc[idx_760[0], 'SIFtotal']
         
-        # 读取layers数据
-        path_layers = os.path.join(path_sif_layers, csvfile.split(os.sep)[-1].replace('canopy', 'lys_ba'))
+        # 读取layers数据 (lys_fo: the first 27 columns are identical in lys_fo and lys_ba)
+        path_layers = os.path.join(path_sif_layers, csvfile.split(os.sep)[-1].replace('canopy', 'lys_fo'))
         if not os.path.exists(path_layers):
             continue
         
         df_l = pd.read_csv(path_layers, index_col=False)
+        df_l.columns = [str(c).strip() for c in df_l.columns]
         # if (df_l['JaLAI'].sum() == 0) or (df_l['PBhLAI'].sum() == 0) or (df_l['PARdiraLAI'].sum() < 0):
         #     continue
         if (df_l['PBhLAI'].sum() == 0) or (df_l['PARdiraLAI'].sum() < 0):
             continue
         # 一次性构建结果行
         row = {'jj': jj_j, 'hh': hh_j, 'SIFcanopy_760nm': sifc760, 'SIFtotal_760nm': sift760}
-        # 第1-12列的和
-        # for col_idx in range(1, 18):
-        # for col_idx in range(1, 26):
-        for col_idx in range(1, 27):
-            col_name = df_l.columns[col_idx]
-            row[col_name] = df_l.iloc[:, col_idx].sum()
+        # sum over layers of all layer variables (Layer ... VPDest, i.e. all non-spectral columns)
+        var_cols = list(df_l.columns[1:df_l.columns.get_loc('VPDest') + 1])
+        for col_name in var_cols:
+            row[col_name] = pd.to_numeric(df_l[col_name], errors='coerce').sum()
         
-        # 预计算所有中间值
+        # select by column NAME (column positions changed when PARinLAI was added)
+        v = lambda name: pd.to_numeric(df_l[name], errors='coerce')
+        apar_dir, apar_dif = v('PARdiraLAI').iloc[0], v('PARdifaLAI').iloc[0]
+        par_dir, par_dif = v('PARdiroLAI').iloc[0], v('PARdifoLAI').iloc[0]
         row.update({
-            'PARdiroLAI': df_l.iloc[0, 12], # total incident direct PAR of top layer
-            'PARdifoLAI': df_l.iloc[0, 13], # total incident diffuse PAR of top layer
-            'PARinLAI': df_l.iloc[0, 14], #  input PARin
-            'PBhLAI': df_l['PBhLAI'].sum(),
-            'NPQLAI': df_l.iloc[0, 16],
-            'qL': df_l.iloc[0, 18],  # the first row's qL
-            'phi_F': df_l.iloc[0, 23],  # the first row's phi_F
-            'phi_PSII': df_l.iloc[0, 24],  # the first row's phi_PSII
-            'VPDest': df_l.iloc[0, 26],  # the first row's VPDest
-            'NPQLAI_mean': pd.to_numeric(df_l.iloc[:, 16], errors='coerce').mean(),
-            'phi_F_mean': pd.to_numeric(df_l.iloc[:, 23], errors='coerce').mean(),
-            'phi_PSII_mean': pd.to_numeric(df_l.iloc[:, 24], errors='coerce').mean(),
+            'PARdiroLAI': par_dir, # total incident direct PAR of top layer
+            'PARdifoLAI': par_dif, # total incident diffuse PAR of top layer
+            'PARinLAI': v('PARinLAI').iloc[0], #  input PARin
+            'PBhLAI': v('PBhLAI').sum(),
+            'NPQLAI': v('NPQLAI').iloc[0],
+            'qL': v('qL').iloc[0],  # the first row's qL
+            'phi_F': v('phi_F').iloc[0],  # the first row's phi_F
+            'phi_PSII': v('phi_PSII').iloc[0],  # the first row's phi_PSII
+            'VPDest': v('VPDest').iloc[0],  # the first row's VPDest
+            'NPQLAI_mean': v('NPQLAI').mean(),
+            'phi_F_mean': v('phi_F').mean(),
+            'phi_PSII_mean': v('phi_PSII').mean(),
 
-            'SIFPSIILAI_yield': pd.to_numeric(df_l.iloc[:, 16], errors='coerce').mean(),
-            'SIFPSIILAI_top': df_l.iloc[0, 14],
-            'SIFPSIILAI_top5': np.sum(df_l.iloc[0:5, 14]),
-            'SIFPSIILAI_yield_top': df_l.iloc[0, 16],
-            'SIFPSIILAI_yield_top5': np.mean(pd.to_numeric(df_l.iloc[0:5, 16], errors='coerce')),
-            'APARdirect_top': df_l.iloc[0, 10],
-            'APARdiffuse_top': df_l.iloc[0, 11],
-            'APARtotal_top': df_l.iloc[0, 10] + df_l.iloc[0, 11],
-            'APARdiffuse_fraction_top': df_l.iloc[0, 11] / (df_l.iloc[0, 10] + df_l.iloc[0, 11]) if (df_l.iloc[0, 10] + df_l.iloc[0, 11]) > 0 else np.nan,
-            'PAR_total': df_l.iloc[0, 12] + df_l.iloc[0, 13],
-            'PAR_diffuse_fraction': df_l.iloc[0, 13] / (df_l.iloc[0, 12] + df_l.iloc[0, 13]) if (df_l.iloc[0, 12] + df_l.iloc[0, 13]).sum() > 0 else np.nan
+            'SIFPSIILAI_yield': v('SIFPSIILAI_yield').mean(),
+            'SIFPSIILAI_top': v('SIFPSIILAI').iloc[0],
+            'SIFPSIILAI_top5': v('SIFPSIILAI').iloc[0:5].sum(),
+            'SIFPSIILAI_yield_top': v('SIFPSIILAI_yield').iloc[0],
+            'SIFPSIILAI_yield_top5': v('SIFPSIILAI_yield').iloc[0:5].mean(),
+            'APARdirect_top': apar_dir,
+            'APARdiffuse_top': apar_dif,
+            'APARtotal_top': apar_dir + apar_dif,
+            'APARdiffuse_fraction_top': apar_dif / (apar_dir + apar_dif) if (apar_dir + apar_dif) > 0 else np.nan,
+            'PAR_total': par_dir + par_dif,
+            'PAR_diffuse_fraction': par_dif / (par_dir + par_dif) if (par_dir + par_dif) > 0 else np.nan
         })
         results.append(row)
     
@@ -746,9 +748,9 @@ if not os.path.exists(savepath):
 # path_sim = r'D:\Projet ifx Castanea\result_Barbeau2024\fluorescence\Res_LIF_analysis_new4'
 # path_sim = r'D:\Projet ifx Castanea\result_Barbeau2024\fluorescence\Res_LIF_analysis_new5'
 # path_sim = r'D:\Projet ifx Castanea\result_Barbeau2024\fluorescence\Res_LIF_analysis_new7'
-path_sim = r'D:\Projet ifx Castanea\result_Barbeau2024\fluorescence\Res_LIF_analysis_new8'
+path_sim = r'D:\Projet ifx Castanea\result_Barbeau2024\fluorescence\Res_LIF_analysis_new9'
 # savepath = r'E:\Datahub\Barbeau\Data_matched_new7'
-savepath = r'E:\Datahub\Barbeau\Data_matched_new8'
+savepath = r'E:\Datahub\Barbeau\Data_matched_new9'
 # path_sim = r'D:\Projet ifx Castanea\result_Barbeau2024\fluorescence\Res_LIF_analysis_qL\2026.08.27_5pm'
 # savepath = r'E:\Datahub\Barbeau\Data_matched_new4_gcc'
 path_apar = r'E:\Datahub\Barbeau\Data_flux\Daniel'
@@ -757,7 +759,12 @@ years = ['2022', '2023','2024', '2025'] # '2022', '2025', '2023','2024',
 
 # path_root = os.path.join(path_sim, 'Res_67_761_LIF_decalage')
 # path_root = os.path.join(path_sim, 'Res_67_761_LIF_nodecalage')
-path_root = os.path.join(path_sim, 'Res_67_761_LAIlt_full_de_Cabdiff_newNPQparams')
+# foldername = 'Res_67_761_LAIlt_full_de_Cabdiff_newNPQparams'
+foldername = 'Res_67_761_LAIlt_LIF_de_Cabdiff_newNPQparams'
+
+path_root = os.path.join(path_sim, foldername)
+if not os.path.exists(os.path.join(savepath, foldername)):
+    os.makedirs(os.path.join(savepath, foldername))
 
 path_sif_canopy = os.path.join(path_root, 'SIF_canopy')
 path_sif_layers = os.path.join(path_root, 'SIF_layers')
@@ -782,8 +789,8 @@ for year in years:
     data_apar_year = data_apar[data_apar['an'] == int(year)]
     data_mea = data_mea.merge(data_apar_year[['mois', 'jour', 'hour_UTC','minute_UTC', 'APAR_1_35', 'frac_dif']], 
                               on=['mois', 'jour', 'hour_UTC','minute_UTC'], how='left')
-    data_mea.to_excel(os.path.join(savepath, f'Barbeau_{year}_matched_CASTANEA_full_APAR.xlsx'), index=False)
-    # data_mea.to_excel(os.path.join(savepath, f'Barbeau_{year}_matched_CASTANEA_LIF_APAR.xlsx'), index=False)
+    # data_mea.to_excel(os.path.join(savepath, foldername, f'Barbeau_{year}_matched_CASTANEA_full_APAR.xlsx'), index=False)
+    data_mea.to_excel(os.path.join(savepath, foldername, f'Barbeau_{year}_matched_CASTANEA_LIF_APAR.xlsx'), index=False)
 
     # # data_mea daily mean
     # data_mea['day_UTC'] = data_mea['DOY_UTC'].astype(int)
